@@ -27,23 +27,52 @@ const envOrigins = configured
 const defaultOrigins = ['https://logym.vercel.app', 'https://app.logym.fit', 'http://localhost:5174', 'http://localhost:5173'];
 const allowedOrigins = envOrigins.length > 0 ? envOrigins : defaultOrigins;
 
-app.use(cors({
+function isExistingOriginAllowed(origin) {
+  if (!origin) return true;
+  return (
+    allowedOrigins.includes(origin) ||
+    /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin) ||
+    origin.endsWith('.vercel.app') ||
+    origin.endsWith('.netlify.app')
+  );
+}
+
+const globalCors = cors({
   origin: function (origin, callback) {
     // Allow non-browser clients (no Origin header) and health checks
     if (!origin) return callback(null, true);
-    if (
-      allowedOrigins.includes(origin) || 
-      /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin) ||
-      origin.endsWith('.vercel.app') ||
-      origin.endsWith('.netlify.app')
-    ) {
+    if (isExistingOriginAllowed(origin)) {
       return callback(null, true);
     }
     console.error(`CORS Blocked Origin: ${origin}`);
     return callback(new Error('Not allowed by CORS'));
   },
   credentials: true
-}));
+});
+
+const waitlistExtraOrigins = new Set([
+  'https://www.logym.fit',
+  'https://logym.fit',
+  'http://localhost:3000',
+]);
+
+const waitlistCors = cors({
+  origin: function (origin, callback) {
+    if (!origin) return callback(null, true);
+    if (waitlistExtraOrigins.has(origin) || isExistingOriginAllowed(origin)) {
+      return callback(null, true);
+    }
+    console.error(`CORS Blocked Origin: ${origin}`);
+    return callback(new Error('Not allowed by CORS'));
+  },
+  credentials: true
+});
+
+app.use('/waitlist', waitlistCors);
+app.use((req, res, next) => {
+  if (req.path === '/waitlist') return next();
+  return globalCors(req, res, next);
+});
 
 app.use(express.json());
 
@@ -56,6 +85,9 @@ app.use('/workout', workoutRouter);
 
 const userRouter = require('./User/user.router')
 app.use("/user", userRouter)
+
+const waitlistRouter = require('./waitlist/waitlist.router');
+app.use('/waitlist', waitlistRouter);
 
 // Verify email transporter (non-blocking)
 try {
