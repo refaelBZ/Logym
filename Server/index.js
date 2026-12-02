@@ -2,6 +2,15 @@ const express = require('express');
 const app = express();
 require('dotenv').config();
 
+app.use((req, res, next) => {
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  next();
+});
+
+app.get('/robots.txt', (req, res) => {
+  res.type('text/plain').send('User-agent: *\nDisallow: /\n');
+});
+
 // Prevent unhandled errors from crashing the process silently
 process.on('uncaughtException', (error) => {
   console.error('Uncaught Exception — shutting down:', error);
