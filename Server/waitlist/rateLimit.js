@@ -2,10 +2,14 @@ const WINDOW_MS = 10 * 60 * 1000;
 const MAX_REQUESTS = 10;
 const buckets = new Map();
 
+// The first X-Forwarded-For entry is whatever the client sent, so it is not
+// used. Cloudflare (in front of the host) replaces CF-Connecting-IP with the
+// visitor's address; without it, req.ip is the address the host's proxy saw
+// (trust proxy = 1 in index.js).
 function clientIp(req) {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.length > 0) {
-    return forwarded.split(',')[0].trim().slice(0, 80);
+  const visitor = req.headers['cf-connecting-ip'];
+  if (typeof visitor === 'string' && visitor.length > 0) {
+    return visitor.trim().slice(0, 80);
   }
   return req.ip || req.socket?.remoteAddress || 'unknown';
 }
