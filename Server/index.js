@@ -1,6 +1,13 @@
 const express = require('express');
-const app = express();
+const cors = require('cors');
 require('dotenv').config();
+
+// This server only takes early-access (waitlist) signups for the landing page.
+const app = express();
+
+// The host's proxy appends the address it sees to X-Forwarded-For, so with one
+// trusted hop req.ip is that address and a client cannot choose it.
+app.set('trust proxy', 1);
 
 app.use((req, res, next) => {
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
@@ -22,120 +29,60 @@ process.on('unhandledRejection', (reason) => {
   process.exit(1);
 });
 
-const db = require("./db");
+const db = require('./db');
 db.connect();
 
-const cors = require('cors');
-
-// Build CORS origins from ENV: CLIENT_ORIGIN or CLIENT_ORIGINS (comma-separated)
+// Origins from ENV: CLIENT_ORIGIN or CLIENT_ORIGINS (comma-separated)
 const configured = process.env.CLIENT_ORIGIN || process.env.CLIENT_ORIGINS || '';
-const envOrigins = configured
-  .split(',')
-  .map(o => o.trim())
-  .filter(o => o.length > 0);
-const defaultOrigins = ['https://logym.vercel.app', 'https://app.logym.fit', 'http://localhost:5174', 'http://localhost:5173'];
-const allowedOrigins = envOrigins.length > 0 ? envOrigins : defaultOrigins;
+const allowedOrigins = new Set([
+  'https://www.logym.fit',
+  'https://logym.fit',
+  ...configured.split(',').map((o) => o.trim()).filter((o) => o.length > 0),
+]);
 
-function isExistingOriginAllowed(origin) {
-  if (!origin) return true;
+function isOriginAllowed(origin) {
   return (
-    allowedOrigins.includes(origin) ||
+    allowedOrigins.has(origin) ||
     /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin) ||
     origin.endsWith('.vercel.app') ||
     origin.endsWith('.netlify.app')
   );
 }
 
-const globalCors = cors({
+app.use(cors({
   origin: function (origin, callback) {
     // Allow non-browser clients (no Origin header) and health checks
-    if (!origin) return callback(null, true);
-    if (isExistingOriginAllowed(origin)) {
-      return callback(null, true);
-    }
+    if (!origin || isOriginAllowed(origin)) return callback(null, true);
     console.error(`CORS Blocked Origin: ${origin}`);
-    return callback(new Error('Not allowed by CORS'));
+    const error = new Error('Not allowed by CORS');
+    error.statusCode = 403;
+    return callback(error);
   },
-  credentials: true
-});
+}));
 
-const waitlistExtraOrigins = new Set([
-  'https://www.logym.fit',
-  'https://logym.fit',
-  'http://localhost:3000',
-]);
-
-const waitlistCors = cors({
-  origin: function (origin, callback) {
-    if (!origin) return callback(null, true);
-    if (waitlistExtraOrigins.has(origin) || isExistingOriginAllowed(origin)) {
-      return callback(null, true);
-    }
-    console.error(`CORS Blocked Origin: ${origin}`);
-    return callback(new Error('Not allowed by CORS'));
-  },
-  credentials: true
-});
-
-app.use('/waitlist', waitlistCors);
-app.use((req, res, next) => {
-  if (req.path === '/waitlist') return next();
-  return globalCors(req, res, next);
-});
-
-app.use(express.json());
+app.use(express.json({ limit: '10kb' }));
 
 app.get('/', (req, res) => {
-    res.send('Hello world!');
+  res.send('Hello world!');
 });
-
-const workoutRouter = require('./workout/workoutRouter');
-app.use('/workout', workoutRouter);
-
-const userRouter = require('./User/user.router')
-app.use("/user", userRouter)
 
 const waitlistRouter = require('./waitlist/waitlist.router');
 app.use('/waitlist', waitlistRouter);
 
-// Verify email transporter (non-blocking)
-try {
-  const { verifyTransporter } = require('./User/emailService');
-  verifyTransporter().catch(() => {});
-} catch (_) {
-  // ignore if email service not available
-}
-
-// Centralized Error Handling Middleware
-app.use((error, req, res, next) => {
-  console.error(error);
-
-  let statusCode = error.statusCode || 500;
-  let message = 'An unexpected error occurred.';
-
-  if (error.name === 'ValidationError') {
-    // Mongoose schema validation failure
-    statusCode = 400;
-    message = Object.values(error.errors).map(e => e.message).join(', ');
-  } else if (error.name === 'CastError') {
-    // Invalid MongoDB ObjectId or type cast
-    statusCode = 400;
-    message = 'Invalid ID format.';
-  } else if (error.code === 11000) {
-    // MongoDB duplicate key
-    statusCode = 409;
-    const field = Object.keys(error.keyValue || {})[0] || 'field';
-    message = `A record with this ${field} already exists.`;
-  } else if (error.statusCode) {
-    message = error.message;
-  }
-
-  res.status(statusCode).json({
-    status: 'error',
-    message,
-  });
+app.use((req, res) => {
+  res.status(404).json({ status: 'error', message: 'Not found.' });
 });
 
+// Centralized error handling. Request bodies hold email addresses: log only
+// server errors, and never the message of a client error.
+app.use((error, req, res, next) => {
+  const statusCode = error.statusCode || error.status || 500;
+  if (statusCode >= 500) console.error(error);
+  res.status(statusCode).json({
+    status: 'error',
+    message: statusCode >= 500 ? 'An unexpected error occurred.' : 'Request rejected.',
+  });
+});
 
 const PORT = process.env.PORT || 2500;
 app.listen(PORT, () => console.log(`Server is up and running on port ${PORT}!`));

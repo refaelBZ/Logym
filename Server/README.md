@@ -1,40 +1,20 @@
-### Server README (Melodize Server)
+# Logym waitlist server
 
----
+Takes early-access signups from the landing page (logym.fit). The Logym app has its own server in the Logym-App repository; the old web app API that lived here was removed.
 
-# Melodize Server
-Melodize is a music streaming application that leverages the YouTube API to provide a seamless music listening experience. Users can save their favorite songs, search for new music, and choose to either watch music videos or listen to the audio. The client side of the application is built with React.js and styled with custom CSS, emphasizing a clean design and superior UX/UI.
+## Endpoint
 
-The server side of Melodize is built with Express.js and uses Mongoose for MongoDB interactions. It handles user authentication with JWT and manages the backend API for the music streaming application.
+`POST /waitlist` with JSON `{ email, source?, page?, utm? }`. Answers `{ ok: true }` for a new or repeated email, `400` for an invalid one, `429` after 10 requests in 10 minutes from one visitor.
 
-## Tech Stack
+## Environment
 
-- **Server**: Express.js
-- **Database**: MongoDB, Mongoose
-- **Authentication**: JSON Web Tokens (JWT)
+- `MONGO_URI`: connection string. Use a database user that can only add to the `waitlist` collection (custom role with `insert`, `createCollection` and `createIndex` on `<db>.waitlist`).
+- `CLIENT_ORIGIN` or `CLIENT_ORIGINS` (optional): extra browser origins, comma-separated. logym.fit and www.logym.fit are always allowed.
+- `PORT` (optional, default 2500).
 
-## Installation
+## Run
 
-1. **Clone the repository:**
-
-   ```bash
-   git clone https://github.com/Melodize-App/melodize-Server.git
-   ```
-
-2. **Install dependencies:**
-
-   ```bash
-   npm install
-   ```
-
-3. **Run the development server:**
-
-   ```bash
-   npm run dev
-   ```
-
-## Contact
-
-For any inquiries or feedback, please contact refael747@gmail.com.
-
----
+```bash
+npm install
+npm start
+```
